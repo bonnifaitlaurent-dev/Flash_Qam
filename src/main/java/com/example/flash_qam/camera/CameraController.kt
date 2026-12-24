@@ -167,6 +167,38 @@ class CameraController(
         )
     }
 
+    private val characteristicsCache = mutableMapOf<String, CameraCharacteristics>()
+    private var cachedBackCameraIds: List<String>? = null
+
+    private fun getBackCameraIds(): List<String> {
+        return cachedBackCameraIds ?: run {
+            val list = mutableListOf<String>()
+            try {
+                for (id in cameraManager.cameraIdList) {
+                    val char = getCameraCharacteristics(id) ?: continue
+                    val facing = char.get(CameraCharacteristics.LENS_FACING)
+                    if (facing == CameraCharacteristics.LENS_FACING_BACK) {
+                        list.add(id)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Erreur lors du répertoriage des caméras arrière", e)
+            }
+            cachedBackCameraIds = list
+            list
+        }
+    }
+
+    private fun getCameraCharacteristics(cameraId: String): CameraCharacteristics? {
+        return characteristicsCache.getOrPut(cameraId) {
+            try {
+                cameraManager.getCameraCharacteristics(cameraId)
+            } catch (e: Exception) {
+                return null
+            }
+        }
+    }
+
     private fun updateOpticsFromCaptureResult(result: TotalCaptureResult) {
         val captureFocal = result.get(TotalCaptureResult.LENS_FOCAL_LENGTH) ?: _opticsParams.value.physicalFocalLengthMm
         val cropRect: Rect? = result.get(TotalCaptureResult.SCALER_CROP_REGION)
@@ -178,15 +210,12 @@ class CameraController(
         var targetPhysicalId = activePhysicalId
         if (targetPhysicalId.isNullOrEmpty()) {
             try {
-                for (id in cameraManager.cameraIdList) {
-                    val char = cameraManager.getCameraCharacteristics(id)
-                    val facing = char.get(CameraCharacteristics.LENS_FACING)
-                    if (facing == CameraCharacteristics.LENS_FACING_BACK) {
-                        val availableFocals = char.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
-                        if (availableFocals != null && availableFocals.any { abs(it - captureFocal) < 0.2f }) {
-                            targetPhysicalId = id
-                            break
-                        }
+                for (id in getBackCameraIds()) {
+                    val char = getCameraCharacteristics(id) ?: continue
+                    val availableFocals = char.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                    if (availableFocals != null && availableFocals.any { abs(it - captureFocal) < 0.2f }) {
+                        targetPhysicalId = id
+                        break
                     }
                 }
             } catch (e: Exception) {
@@ -202,20 +231,22 @@ class CameraController(
 
         if (!targetPhysicalId.isNullOrEmpty()) {
             try {
-                val pCharacteristics = cameraManager.getCameraCharacteristics(targetPhysicalId)
-                val pSensorSize = pCharacteristics.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
-                if (pSensorSize != null) {
-                    sensorW = pSensorSize.width
-                    sensorH = pSensorSize.height
-                }
-                val pActiveArray = pCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
-                if (pActiveArray != null) {
-                    activeW = pActiveArray.width()
-                    activeH = pActiveArray.height()
-                }
-                val pFocals = pCharacteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
-                if (pFocals != null && pFocals.isNotEmpty()) {
-                    focal = pFocals.minByOrNull { abs(it - captureFocal) } ?: pFocals.first()
+                val pCharacteristics = getCameraCharacteristics(targetPhysicalId)
+                if (pCharacteristics != null) {
+                    val pSensorSize = pCharacteristics.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+                    if (pSensorSize != null) {
+                        sensorW = pSensorSize.width
+                        sensorH = pSensorSize.height
+                    }
+                    val pActiveArray = pCharacteristics.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
+                    if (pActiveArray != null) {
+                        activeW = pActiveArray.width()
+                        activeH = pActiveArray.height()
+                    }
+                    val pFocals = pCharacteristics.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
+                    if (pFocals != null && pFocals.isNotEmpty()) {
+                        focal = pFocals.minByOrNull { abs(it - captureFocal) } ?: pFocals.first()
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Erreur lors de la lecture des caractéristiques de l'objectif physique $targetPhysicalId", e)

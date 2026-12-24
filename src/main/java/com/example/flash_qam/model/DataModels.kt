@@ -42,6 +42,22 @@ data class CalibrationData(
     val timestampMs: Long
 )
 
+data class AcquisitionMetadata(
+    val baseName: String,
+    val versionSuffix: String,
+    val mdFileName: String,
+    val timestampStr: String,
+    val videoFileName: String,
+    val grpFileName: String,
+    val pitchDeg: Double?,
+    val rollDeg: Double?,
+    val fovHDegrees: Double?,
+    val fovVDegrees: Double?,
+    val waterDistanceMeters: Float,
+    val waterHeightMeters: Float,
+    val comment: String
+)
+
 sealed class RecordingUiState {
     object Idle : RecordingUiState()
     data class Recording(val durationMs: Long) : RecordingUiState()

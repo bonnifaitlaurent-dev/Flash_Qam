@@ -28,7 +28,16 @@ object GrpProjectionCalculator {
     ): Pair<String, String> {
         val dateStr = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(timestampMs))
         val fileName = "${dateStr}-GRP.dat"
+        val content = calculateGrpContent(orientation, fovResult, waterDistanceMeters, waterHeightMeters)
+        return Pair(fileName, content)
+    }
 
+    fun calculateGrpContent(
+        orientation: OrientationData?,
+        fovResult: FovResult?,
+        waterDistanceMeters: Float,
+        waterHeightMeters: Float = -999.0f
+    ): String {
         val d = waterDistanceMeters.toDouble().coerceAtLeast(0.1)
         val zVal = waterHeightMeters.toDouble()
         val flashQamPitch = orientation?.pitch ?: 90.0
@@ -63,7 +72,7 @@ object GrpProjectionCalculator {
         appendPointLine(sb, trPoint)
         appendPointLine(sb, brPoint)
 
-        return Pair(fileName, sb.toString())
+        return sb.toString()
     }
 
     private fun appendPointLine(sb: StringBuilder, point: GrpPoint) {

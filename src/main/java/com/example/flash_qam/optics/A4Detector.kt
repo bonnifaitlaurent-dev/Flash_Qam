@@ -67,6 +67,9 @@ object A4Detector {
             val scaledBitmap = Bitmap.createScaledBitmap(srcBitmap, sampleW, sampleH, false)
             val invScale = 1f / scale
 
+            val pixels = IntArray(sampleW * sampleH)
+            scaledBitmap.getPixels(pixels, 0, sampleW, 0, 0, sampleW, sampleH)
+
             // Compute Sobel Vertical Edge Profile G_x(x) across central rows (20% .. 80%)
             val startY = (sampleH * 0.20).toInt()
             val endY = (sampleH * 0.80).toInt()
@@ -77,8 +80,9 @@ object A4Detector {
             for (x in 2 until sampleW - 2) {
                 var gradSum = 0f
                 for (y in startY until endY) {
-                    val pLeft = scaledBitmap.getPixel(x - 2, y)
-                    val pRight = scaledBitmap.getPixel(x + 2, y)
+                    val rowOffset = y * sampleW
+                    val pLeft = pixels[rowOffset + (x - 2)]
+                    val pRight = pixels[rowOffset + (x + 2)]
 
                     val lumLeft = 0.299f * Color.red(pLeft) + 0.587f * Color.green(pLeft) + 0.114f * Color.blue(pLeft)
                     val lumRight = 0.299f * Color.red(pRight) + 0.587f * Color.green(pRight) + 0.114f * Color.blue(pRight)

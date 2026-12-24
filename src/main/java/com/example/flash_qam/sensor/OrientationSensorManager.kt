@@ -33,6 +33,10 @@ class OrientationSensorManager(context: Context) : SensorEventListener {
         val roll: Double
     )
 
+    private val rotationMatrix = FloatArray(9)
+    private val remappedMatrix = FloatArray(9)
+    private val orientationValues = FloatArray(3)
+
     private val historyBuffer = ArrayDeque<TimestampedOrientation>()
     private val bufferWindowMs = 5000L
 
@@ -51,10 +55,7 @@ class OrientationSensorManager(context: Context) : SensorEventListener {
     override fun onSensorChanged(event: SensorEvent?) {
         if (event == null || event.sensor.type != rotationVectorSensor?.type) return
 
-        val rotationMatrix = FloatArray(9)
         SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
-
-        val remappedMatrix = FloatArray(9)
 
         when (displayRotation) {
             Surface.ROTATION_90 -> {
@@ -91,7 +92,6 @@ class OrientationSensorManager(context: Context) : SensorEventListener {
             }
         }
 
-        val orientationValues = FloatArray(3)
         SensorManager.getOrientation(remappedMatrix, orientationValues)
 
         val rawPitchDeg = abs(Math.toDegrees(orientationValues[1].toDouble()))

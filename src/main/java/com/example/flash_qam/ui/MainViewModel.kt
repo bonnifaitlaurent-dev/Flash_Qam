@@ -9,6 +9,7 @@ import androidx.camera.video.VideoRecordEvent
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.flash_qam.camera.CameraController
+import com.example.flash_qam.model.AcquisitionMetadata
 import com.example.flash_qam.model.CalibrationData
 import com.example.flash_qam.model.FovResult
 import com.example.flash_qam.model.OrientationData
@@ -19,12 +20,14 @@ import com.example.flash_qam.optics.GrpProjectionCalculator
 import com.example.flash_qam.repository.CalibrationRepository
 import com.example.flash_qam.repository.VideoRepository
 import com.example.flash_qam.sensor.OrientationSensorManager
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -50,6 +53,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _calibrationData = MutableStateFlow<CalibrationData?>(null)
     val calibrationData: StateFlow<CalibrationData?> = _calibrationData.asStateFlow()
+
+    private val _savedAcquisitions = MutableStateFlow<List<AcquisitionMetadata>>(emptyList())
+    val savedAcquisitions: StateFlow<List<AcquisitionMetadata>> = _savedAcquisitions.asStateFlow()
 
     private var recordStartTimestampMs: Long = 0L
     private var capturedOrientationAtTwoSec: OrientationData? = null
@@ -114,6 +120,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun startStopRecording() {
         val currentState = _recordingUiState.value
         if (currentState is RecordingUiState.Idle || currentState is RecordingUiState.Finished) {
+            if (_calibrationData.value == null) {
+                _recordingUiState.value = RecordingUiState.Error("Calibration requise")
+                return
+            }
             startRecording()
         } else if (currentState is RecordingUiState.Recording || currentState is RecordingUiState.Measuring) {
             stopRecording()
@@ -282,6 +292,93 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         else -> "Erreur enregistrement vidéo (code ${event.error})"
                     }
                     _recordingUiState.value = RecordingUiState.Error(errDetail)
+                }
+            }
+        }
+    }
+
+    fun loadSavedAcquisitions() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val list = videoRepository.listMetadataFiles()
+            _savedAcquisitions.value = list
+        }
+    }
+
+    fun recalculateAndSaveGrp(
+        metadata: AcquisitionMetadata,
+        newDistanceMeters: Float,
+        newWaterHeightMeters: Float,
+        newComment: String
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val versionSuffix = videoRepository.getNextVersionSuffix(metadata.baseName)
+            val newBaseNameWithVersion = "${metadata.baseName}$versionSuffix"
+
+            val newGrpFileName = "${newBaseNameWithVersion}-GRP.dat"
+            val newMdFileName = "${newBaseNameWithVersion}-MD.txt"
+
+            val orientation = if (metadata.pitchDeg != null && metadata.rollDeg != null) {
+                OrientationData(pitch = metadata.pitchDeg, roll = metadata.rollDeg, isAvailable = true)
+            } else {
+                null
+            }
+
+            val fovResult = if (metadata.fovHDegrees != null && metadata.fovVDegrees != null) {
+                FovResult(
+                    fovHDegrees = metadata.fovHDegrees,
+                    fovVDegrees = metadata.fovVDegrees,
+                    effectiveFocalLengthMm = 4.0f,
+                    focalLength35mmEquivalentMm = 24.0f
+                )
+            } else {
+                null
+            }
+
+            val grpContent = GrpProjectionCalculator.calculateGrpContent(
+                orientation = orientation,
+                fovResult = fovResult,
+                waterDistanceMeters = newDistanceMeters,
+                waterHeightMeters = newWaterHeightMeters
+            )
+
+            val pitchStr = metadata.pitchDeg?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "NA"
+            val rollStr = metadata.rollDeg?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "NA"
+            val hFovStr = metadata.fovHDegrees?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "NA"
+            val vFovStr = metadata.fovVDegrees?.let { String.format(java.util.Locale.US, "%.1f", it) } ?: "NA"
+            val distStr = String.format(java.util.Locale.US, "%.2f", newDistanceMeters)
+            val heightStr = String.format(java.util.Locale.US, "%.2f", newWaterHeightMeters)
+            val commentStr = if (newComment.isBlank()) "Aucun" else newComment.trim()
+
+            val mdContent = """
+                |[GENERAL]
+                |Horodatage=${metadata.timestampStr}
+                |Fichier_Video=${metadata.videoFileName}
+                |Fichier_GRP=${newGrpFileName}
+                |
+                |[INCLINAISON]
+                |Pitch_deg=$pitchStr
+                |Roll_deg=$rollStr
+                |
+                |[OUVERTURE_OPTIQUE]
+                |Angle_d_ouverture_horizontal_deg=$hFovStr
+                |Angle_d_ouverture_vertical_deg=$vFovStr
+                |
+                |[MESURE_TERRAIN]
+                |Distance_Capteur_Eau_m=$distStr
+                |Hauteur_d_eau_m=$heightStr
+                |
+                |[COMMENTAIRES]
+                |Texte_libre=$commentStr
+            """.trimMargin()
+
+            val grpSaved = videoRepository.saveDatFile(newGrpFileName, grpContent)
+            val mdSaved = videoRepository.saveMetadataFile(newMdFileName, mdContent)
+
+            withContext(Dispatchers.Main) {
+                if (grpSaved && mdSaved) {
+                    _recordingUiState.value = RecordingUiState.Finished(newGrpFileName, null)
+                } else {
+                    _recordingUiState.value = RecordingUiState.Error("Échec lors de la sauvegarde du fichier recalculé")
                 }
             }
         }

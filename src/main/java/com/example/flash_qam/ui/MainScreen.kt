@@ -1,7 +1,15 @@
 package com.example.flash_qam.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.view.KeyEvent
+import android.view.inputmethod.InputMethodManager
+import com.example.flash_qam.BuildConfig
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -9,18 +17,35 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Videocam
+import com.example.flash_qam.model.AcquisitionMetadata
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,6 +58,30 @@ import kotlin.math.roundToInt
 fun MainScreen(viewModel: MainViewModel) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val view = LocalView.current
+
+    val dummyFocusRequester = remember { FocusRequester() }
+
+    fun closeKeyboardSoft() {
+        try {
+            dummyFocusRequester.requestFocus()
+        } catch (_: Exception) {}
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+
+        try {
+            val activity = context as? Activity
+            val currentFocus = activity?.currentFocus
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            if (currentFocus != null) {
+                imm?.hideSoftInputFromWindow(currentFocus.windowToken, 0)
+            }
+            imm?.hideSoftInputFromWindow(view.windowToken, 0)
+            imm?.hideSoftInputFromWindow(view.applicationWindowToken, 0)
+        } catch (_: Exception) {}
+    }
 
     val uiState by viewModel.recordingUiState.collectAsState()
     val liveOrientation by viewModel.sensorManager.currentOrientation.collectAsState()
@@ -43,6 +92,8 @@ fun MainScreen(viewModel: MainViewModel) {
     var showCalibrationScreen by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showTutorialDialog by remember { mutableStateOf(false) }
+    var showRecalculateSelectionDialog by remember { mutableStateOf(false) }
+    var selectedMetadataForEdit by remember { mutableStateOf<AcquisitionMetadata?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -51,7 +102,7 @@ fun MainScreen(viewModel: MainViewModel) {
     LaunchedEffect(uiState) {
         when (val state = uiState) {
             is RecordingUiState.Finished -> {
-                snackbarHostState.showSnackbar("Vidéo enregistrée : ${state.finalFileName}")
+                snackbarHostState.showSnackbar("Fichier enregistré : ${state.finalFileName}")
             }
             is RecordingUiState.Error -> {
                 snackbarHostState.showSnackbar(state.message)
@@ -69,7 +120,7 @@ fun MainScreen(viewModel: MainViewModel) {
                 .padding(16.dp),
             title = {
                 Text(
-                    text = "Flash_Qam v1.0",
+                    text = "Flash_Qam v${BuildConfig.VERSION_NAME}",
                     fontWeight = FontWeight.Bold,
                     fontSize = 20.sp
                 )
@@ -77,16 +128,54 @@ fun MainScreen(viewModel: MainViewModel) {
             text = {
                 Column {
                     Text(
-                        text = "Acquisition vidéo pour un calcul de débit par LSPIV",
+                        text = "Acquisition vidéo en vue d’une analyse vélocimétrique avec le logiciel Fudaa-LSPIV",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color(0xFF1976D2)
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
-                        text = "Cette application permet d'acquérir des séquences vidéo 16:9 et de calculer les projections 3D sur le plan d'eau pour Fudaa-LSPIV.",
+                        text = "Cette application enregistre des séquences vidéo 16:9 et calcule les projections xyz (GRP) nécessaires à l’exploitation avec le logiciel Fudaa-LSPIV.",
                         fontSize = 13.sp
                     )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://forms.gle/sgywWncabYKCF2kc7")
+                            )
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.BugReport,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Signaler un bug / Faire un retour")
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(
+                                Intent.ACTION_VIEW,
+                                Uri.parse("https://github.com/bonnifaitlaurent-dev/Flash_Qam/releases")
+                            )
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Télécharger la dernière version (fichier .apk)")
+                    }
                 }
             },
             confirmButton = {
@@ -110,46 +199,53 @@ fun MainScreen(viewModel: MainViewModel) {
 
     if (showTutorialDialog) {
         var currentTutorialPage by remember { mutableIntStateOf(1) }
+        val tutorialScrollState = rememberScrollState()
+
+        LaunchedEffect(currentTutorialPage) {
+            tutorialScrollState.scrollTo(0)
+        }
 
         val pageTitle = when (currentTutorialPage) {
-            1 -> "1. Finalité de Flash_Qam"
-            2 -> "2. Étalonnage A4 (Angles d'ouverture)"
-            3 -> "3. Phase d'Acquisition Vidéo"
+            1 -> "1. A propos de Flash_Qam"
+            2 -> "2. Calibration optique"
+            3 -> "3. Acquisition Vidéo"
             else -> "4. Exploitation dans Fudaa-LSPIV"
         }
 
         val pageText = when (currentTutorialPage) {
             1 -> """
-                |Flash_Qam est une application mobile d'acquisition vidéo dédiée à la vélocimétrie de surface par analyse d'images (LSPIV).
+                |Flash Qam est une application mobile d'acquisition vidéo dédiée à la vélocimétrie de surface par analyse d'images (LSPIV).
                 |
-                |Elle permet d'enregistrer des séquences vidéo au format 16:9 homogène et de mesurer simultanément les angles d'inclinaison (Pitch et Roll) du smartphone.
+                |Elle permet d'enregistrer des séquences vidéo au format paysage 16:9 et de mesurer simultanément les angles d'inclinaison (Tangage et Roulis) du smartphone. Flash_Qam génère automatiquement 3 fichiers (dont les noms commencent tous par l'horodatage aaaammjj-HHMMSS) :
+                |  • Fichier vidéo (-VID.mp4)
+                |  • Fichier de projection géométrique 3D (-GRP.dat) directement compatible avec le logiciel Fudaa-LSPIV pour le calcul de débits et vitesses d'écoulement d'eau.
+                |  • Fichier de métadonnées (-MD.txt) contenant les informations enregistrées lors de la prise de vue.
                 |
-                |Flash_Qam génère automatiquement les fichiers de projection géométrique 3D (.dat) et de métadonnées (.txt) directement compatibles avec le logiciel Fudaa-LSPIV pour le calcul de débits et vitesses d'écoulement d'eau.
+                |L’exploitation de Flash Qam se fait en trois étapes :
+                |  • Calibration (calcul des angles d’ouverture, à faire une seule fois)
+                |  • Acquisition d’une vidéo
+                |  • Import sous Fudaa-LSPIV
             """.trimMargin()
             2 -> """
-                |L'étalonnage optique est obligatoire avant la première acquisition.
+                |La calibration consiste à calculer les angles de vision horizontal et vertical du smartphone. Cet étalonnage optique n’est à faire qu’une seule fois, obligatoirement avant la première acquisition.
                 |
-                |1. Fixez une feuille A4 blanche en mode paysage sur un mur vertical.
-                |2. Positionnez le smartphone en paysage face au mur. La feuille A4 doit occuper la quasi-totalité de la largeur de l'image, en conservant une fine marge à gauche et à droite.
-                |3. Lancez l'enregistrement d'étalonnage (1,5 s).
-                |4. Ajustez manuellement les 2 barres vertes verticales sur les contours réels de la feuille (297 mm) et indiquez la distance capteur-mur en cm.
-                |5. Validez : les angles d'ouverture FOV H et FOV V sont calculés et mémorisés.
+                |1. Fixez une feuille A4 blanche en mode paysage sur un mur vertical non blanc (un contraste avec la feuille blanche est nécessaire).
+                |2. Positionnez le smartphone en paysage face à la feuille (l’utilisation d’un trépied est recommandée). La feuille A4 doit occuper la quasi-totalité de la largeur de l'image, en conservant une fine marge à gauche et à droite de l’image.
+                |3. Lancez la calibration (durée fixée à 1,5 s). Deux barres vertes verticales se positionnent sur les bords droit et gauche de la feuille (distance de 297 mm).
+                |4. Indiquez la distance capteur-mur en cm.
+                |5. Validez : les angles d'ouverture FOV_H et FOV_V sont calculés et mémorisés.
             """.trimMargin()
             3 -> """
-                |1. Pointez le smartphone vers la surface de l'eau. Vérifiez l'indicateur de niveau Pitch/Roll à l'écran.
-                |2. Appuyez sur ACQUISITION pour démarrer l'enregistrement.
-                |3. À T0 + 2 secondes, l'application fige automatiquement la mesure d'inclinaison lissée du capteur.
+                |1. De préférence, placez le smartphone sur un trépied avec tête orientable. Inclinez le smartphone vers la zone d’intérêt avec un angle de tangage le plus grand possible (cela réduit l’incertitude de l’orthorectification). Essayez d’avoir un angle de Roulis proche de zéro.
+                |2. Appuyez sur ACQUISITION pour démarrer l'enregistrement vidéo.
+                |3. À T0 + 2 secondes, l'application enregistre automatiquement les angles d’inclinaison.
                 |4. Appuyez sur STOP pour arrêter la vidéo.
-                |5. Renseignez la distance verticale capteur-eau (m), la hauteur d'eau (m) et vos commentaires optionnels, puis validez.
-                |
-                |Les 3 fichiers (-VID.mp4, -GRP.dat, -MD.txt) sont sauvegardés ensemble dans le dossier Download/Flash_Qam.
+                |5. Renseignez la distance verticale capteur-eau (m), la hauteur d'eau (m) et vos commentaires optionnels, puis validez. Les 3 fichiers (-VID.mp4, -GRP.dat, -MD.txt) sont sauvegardés ensemble dans le dossier Download/Flash_Qam (Téléchargement/Flash_Qam).
             """.trimMargin()
             else -> """
-                |Pour exploiter votre acquisition dans le logiciel Fudaa-LSPIV :
-                |
                 |1. Importer la vidéo : Chargez le fichier vidéo YYYYMMDD_HHMMSS-VID.mp4.
-                |2. Orthorectification 3D : Dans le module de géoréférencement / points de repère (GRP), importez directement le fichier YYYYMMDD_HHMMSS-GRP.dat.
-                |3. Points de contrôle : Les 4 points de coins géolocalisés sur le plan d'eau sont automatiquement reconnus sans saisie manuelle.
+                |2. Mode d’orthorectification : Dans le menu Orthorectification / Mode d’orthorectification, choisir “complète”.
+                |3. Importer les GRP (points de contrôle) : dans le menu Orthorectification / Points de référence / Importer, choisir le fichier YYYYMMDD_HHMMSS-GRP.dat. Les 4 points de l’images géolocalisés sur le plan d'eau sont automatiquement reconnus sans saisie manuelle. Si besoin, vous pouvez modifier dans Fudaa-LSPIV la coordonnée Z des GRP (hauteur du plan d’eau dans le repère altimétrique du profil en travers).
                 |4. Analyse LSPIV : Lancez le calcul des champs de vitesse et d'estimation de débit.
             """.trimMargin()
         }
@@ -169,49 +265,319 @@ fun MainScreen(viewModel: MainViewModel) {
                 )
             },
             text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text(
-                        text = pageText,
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center
+                Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .verticalScroll(tutorialScrollState)
                     ) {
-                        for (p in 1..4) {
-                            Text(
-                                text = if (p == currentTutorialPage) "● " else "○ ",
-                                color = if (p == currentTutorialPage) Color(0xFF1976D2) else Color.Gray,
-                                fontSize = 16.sp
+                        Text(
+                            text = pageText,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
+                    }
+
+                    if (tutorialScrollState.canScrollForward) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Défiler vers le bas",
+                                tint = Color(0xFF1976D2),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
             },
             confirmButton = {
-                if (currentTutorialPage < 4) {
-                    Button(
-                        onClick = { currentTutorialPage++ },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
-                    ) {
-                        Text("SUIVANT", fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (currentTutorialPage > 1) {
+                        TextButton(onClick = { currentTutorialPage-- }) {
+                            Text("PRÉCÉDENT")
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.width(80.dp))
                     }
-                } else {
-                    Button(
-                        onClick = { showTutorialDialog = false },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF388E3C))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
                     ) {
-                        Text("COMPRIS !", fontWeight = FontWeight.Bold)
+                        for (p in 1..4) {
+                            Text(
+                                text = if (p == currentTutorialPage) "● " else "○ ",
+                                color = if (p == currentTutorialPage) Color(0xFF1976D2) else Color.Gray,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+
+                    if (currentTutorialPage < 4) {
+                        Button(
+                            onClick = { currentTutorialPage++ },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+                        ) {
+                            Text("SUIVANT", fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Button(
+                            onClick = { showTutorialDialog = false },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF388E3C))
+                        ) {
+                            Text("FERMER", fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             },
-            dismissButton = {
-                if (currentTutorialPage > 1) {
-                    TextButton(onClick = { currentTutorialPage-- }) {
-                        Text("PRÉCÉDENT")
+            dismissButton = null
+        )
+    }
+
+    if (showRecalculateSelectionDialog) {
+        val savedList by viewModel.savedAcquisitions.collectAsState()
+
+        AlertDialog(
+            onDismissRequest = { showRecalculateSelectionDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .padding(16.dp),
+            title = {
+                Text(
+                    text = "Sélectionner une acquisition à recalculer",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = Color(0xFF1976D2)
+                )
+            },
+            text = {
+                if (savedList.isEmpty()) {
+                    Text(
+                        text = "Aucun fichier de métadonnées (-MD.txt) trouvé dans le dossier Download/Flash_Qam.",
+                        fontSize = 13.sp
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 350.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        savedList.forEach { item ->
+                            Card(
+                                onClick = {
+                                    selectedMetadataForEdit = item
+                                    showRecalculateSelectionDialog = false
+                                },
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F5F5)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text(
+                                        text = item.mdFileName,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = Color.Black
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Vidéo : ${item.videoFileName}",
+                                        fontSize = 11.sp,
+                                        color = Color.DarkGray
+                                    )
+                                    Text(
+                                        text = "Dist. eau: ${item.waterDistanceMeters}m | Haut.: ${item.waterHeightMeters}m | ${item.timestampStr}",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF1976D2)
+                                    )
+                                }
+                            }
+                        }
                     }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRecalculateSelectionDialog = false }) {
+                    Text("FERMER")
+                }
+            }
+        )
+    }
+
+    if (selectedMetadataForEdit != null) {
+        val item = selectedMetadataForEdit!!
+
+        var waterDistanceInputText by remember(item) { mutableStateOf(item.waterDistanceMeters.toString()) }
+        var waterHeightInputText by remember(item) { mutableStateOf(item.waterHeightMeters.toString()) }
+        var commentInputText by remember(item) { mutableStateOf(if (item.comment == "Aucun") "" else item.comment) }
+
+        val nextVersionStr = viewModel.videoRepository.getNextVersionSuffix(item.baseName)
+        val targetName = "${item.baseName}$nextVersionStr"
+
+        AlertDialog(
+            onDismissRequest = { selectedMetadataForEdit = null },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+            modifier = Modifier
+                .fillMaxWidth(0.92f)
+                .padding(16.dp),
+            title = {
+                Text(
+                    text = "Recalcul GRP : $targetName",
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 17.sp,
+                    color = Color(0xFF1976D2)
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectTapGestures {
+                                closeKeyboardSoft()
+                            }
+                        }
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    Spacer(
+                        modifier = Modifier
+                            .size(1.dp)
+                            .focusRequester(dummyFocusRequester)
+                            .focusable()
+                    )
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp)) {
+                            Text(
+                                text = "Vidéo source : ${item.videoFileName}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0D47A1)
+                            )
+                            val pitchStr = item.pitchDeg?.let { String.format(java.util.Locale.US, "%.1f°", it) } ?: "NA"
+                            val rollStr = item.rollDeg?.let { String.format(java.util.Locale.US, "%.1f°", it) } ?: "NA"
+                            val hFovStr = item.fovHDegrees?.let { String.format(java.util.Locale.US, "%.1f°", it) } ?: "NA"
+                            val vFovStr = item.fovVDegrees?.let { String.format(java.util.Locale.US, "%.1f°", it) } ?: "NA"
+
+                            Text(
+                                text = "Tangage: $pitchStr | Roulis: $rollStr | FOV: H $hFovStr / V $vFovStr",
+                                fontSize = 12.sp,
+                                color = Color.Black
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    OutlinedTextField(
+                        value = waterDistanceInputText,
+                        onValueChange = { waterDistanceInputText = it },
+                        label = { Text("Distance verticale capteur - eau (m)") },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    OutlinedTextField(
+                        value = waterHeightInputText,
+                        onValueChange = { waterHeightInputText = it },
+                        label = { Text("Hauteur d'eau (m)") },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Commentaires (optionnel)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF1976D2)
+                        )
+                        TextButton(
+                            onClick = {
+                                closeKeyboardSoft()
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardHide,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = Color(0xFF1976D2)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Masquer le clavier",
+                                fontSize = 11.sp,
+                                color = Color(0xFF1976D2)
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = commentInputText,
+                        onValueChange = { commentInputText = it },
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = ImeAction.Default
+                        ),
+                        singleLine = false,
+                        maxLines = 3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(90.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        closeKeyboardSoft()
+                        val distanceMeters = waterDistanceInputText.replace(',', '.').toFloatOrNull() ?: item.waterDistanceMeters
+                        val waterHeightMeters = waterHeightInputText.replace(',', '.').toFloatOrNull() ?: item.waterHeightMeters
+                        viewModel.recalculateAndSaveGrp(
+                            metadata = item,
+                            newDistanceMeters = distanceMeters,
+                            newWaterHeightMeters = waterHeightMeters,
+                            newComment = commentInputText
+                        )
+                        selectedMetadataForEdit = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1976D2))
+                ) {
+                    Text("RECALCULER ET ENREGISTRER LES GRP", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { selectedMetadataForEdit = null }) {
+                    Text("ANNULER", color = Color.Gray)
                 }
             }
         )
@@ -243,13 +609,27 @@ fun MainScreen(viewModel: MainViewModel) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            detectTapGestures {
+                                closeKeyboardSoft()
+                            }
+                        }
                         .verticalScroll(rememberScrollState())
                 ) {
+                    Spacer(
+                        modifier = Modifier
+                            .size(1.dp)
+                            .focusRequester(dummyFocusRequester)
+                            .focusable()
+                    )
                     OutlinedTextField(
                         value = waterDistanceInputText,
                         onValueChange = { waterDistanceInputText = it },
                         label = { Text("Distance verticale entre le capteur et l'eau (m)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Next
+                        ),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.Black,
@@ -268,7 +648,10 @@ fun MainScreen(viewModel: MainViewModel) {
                         value = waterHeightInputText,
                         onValueChange = { waterHeightInputText = it },
                         label = { Text("Hauteur d'eau (m)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Decimal,
+                            imeAction = ImeAction.Next
+                        ),
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedTextColor = Color.Black,
@@ -283,10 +666,45 @@ fun MainScreen(viewModel: MainViewModel) {
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Commentaires (optionnel)",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF1976D2)
+                        )
+                        TextButton(
+                            onClick = {
+                                closeKeyboardSoft()
+                            },
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardHide,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = Color(0xFF1976D2)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Masquer le clavier",
+                                fontSize = 11.sp,
+                                color = Color(0xFF1976D2)
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
                         value = commentInputText,
                         onValueChange = { commentInputText = it },
-                        label = { Text("Commentaires (optionnel)") },
+                        keyboardOptions = KeyboardOptions(
+                            imeAction = ImeAction.Default
+                        ),
                         singleLine = false,
                         maxLines = 3,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -306,6 +724,7 @@ fun MainScreen(viewModel: MainViewModel) {
             confirmButton = {
                 Button(
                     onClick = {
+                        closeKeyboardSoft()
                         val distanceMeters = waterDistanceInputText.replace(',', '.').toFloatOrNull() ?: viewModel.lastWaterDistanceMeters
                         val waterHeightMeters = waterHeightInputText.replace(',', '.').toFloatOrNull() ?: -999.0f
                         viewModel.submitWaterDistanceAndFinalize(distanceMeters, waterHeightMeters, commentInputText)
@@ -332,12 +751,14 @@ fun MainScreen(viewModel: MainViewModel) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { paddingValues ->
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
                     .background(Color.Black)
             ) {
+                val videoWidth = minOf(this.maxWidth, this.maxHeight * (16f / 9f))
+
                 // Camera Preview View (FIT_CENTER - Displays 100% of the 16:9 recorded video frame)
                 AndroidView(
                     factory = { ctx ->
@@ -357,11 +778,14 @@ fun MainScreen(viewModel: MainViewModel) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
-                        .padding(16.dp)
+                        .padding(top = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     // Status Banner & Help Button Row
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -380,148 +804,198 @@ fun MainScreen(viewModel: MainViewModel) {
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
 
-                    // Telemetry Card
+                    // Telemetry Card (placed right below status banner & "?" button, width strictly limited to 16:9 video frame)
                     Card(
                         colors = CardDefaults.cardColors(containerColor = Color(0x99000000)),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .width(videoWidth)
+                            .padding(horizontal = 8.dp)
                     ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Text(
-                                text = "Angles d'inclinaison",
-                                color = if (!liveOrientation.isAvailable) Color(0xFFFF5252) else if (hasCalibration) Color(0xFF4CAF50) else Color(0xFF64B5F6),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Spacer(modifier = Modifier.height(6.dp))
-
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            // Line 1 (Haut): "Angles d'ouverture" (VERT) à gauche, FOV à droite
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                val pitchText = if (liveOrientation.isAvailable) "Pitch: ${liveOrientation.pitch.roundToInt()}°" else "Pitch: --"
-                                val rollText = if (liveOrientation.isAvailable) "Roll: ${liveOrientation.roll.roundToInt()}°" else "Roll: --"
-                                val textColor = if (liveOrientation.isAvailable) Color.White else Color(0xFFFF5252)
+                                Text(
+                                    text = "Angles d'ouverture",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                val fovText = if (hasCalibration && liveFovResult != null) {
+                                    val hStr = String.format(java.util.Locale.US, "%.1f°", liveFovResult!!.fovHDegrees)
+                                    val vStr = String.format(java.util.Locale.US, "%.1f°", liveFovResult!!.fovVDegrees)
+                                    "H: $hStr / V: $vStr"
+                                } else {
+                                    "H: NA / V: NA"
+                                }
 
                                 Text(
-                                    text = pitchText,
-                                    color = textColor,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    text = rollText,
-                                    color = textColor,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold
+                                    text = fovText,
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(6.dp))
+                            Spacer(modifier = Modifier.height(4.dp))
 
-                            val hFovStr = liveFovResult?.let { String.format(java.util.Locale.US, "%.1f°", it.fovHDegrees) } ?: "NA"
-                            val vFovStr = liveFovResult?.let { String.format(java.util.Locale.US, "%.1f°", it.fovVDegrees) } ?: "NA"
-
+                            // Line 2 (Bas): "Angles d'inclinaison" (BLANC) à gauche, Tangage & Roulis à droite
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "FOV: H ${hFovStr} / V ${vFovStr}" + if (hasCalibration) " (Étalonné)" else "",
+                                    text = "Angles d'inclinaison",
                                     color = Color.White,
-                                    fontSize = 14.sp
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
+
+                                val pitchVal = liveOrientation.pitch
+                                val pitchValRounded = pitchVal.roundToInt()
+                                val rollValRounded = liveOrientation.roll.roundToInt()
+
+                                val pitchValStr = if (liveOrientation.isAvailable) "${pitchValRounded}°" else "--"
+                                val rollValStr = if (liveOrientation.isAvailable) "${rollValRounded}°" else "--"
+
+                                // Couleur dynamique pour Tangage: ROUGE (#FF5252) si étalonné ET Tangage < FOV_V, sinon BLANC (#FFFFFF)
+                                val pitchColor = if (hasCalibration && liveFovResult != null && liveOrientation.isAvailable && (pitchVal < liveFovResult!!.fovVDegrees)) {
+                                    Color(0xFFFF5252)
+                                } else {
+                                    Color.White
+                                }
+
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Tangage: ",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = pitchValStr,
+                                        color = pitchColor,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = " / Roulis: $rollValStr",
+                                        color = Color.White,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
 
                             if (!liveOrientation.isAvailable) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Surface(
-                                    color = Color(0xCCD32F2F),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "⚠️ Capteurs gyroscopiques absents ou inactifs sur ce smartphone. Les mesures d'inclinaison sont indisponibles.",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-                                    )
-                                }
-                            } else if (!hasCalibration) {
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Surface(
-                                    color = Color(0xCCFF9800),
-                                    shape = RoundedCornerShape(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "⚠️ Calibration préalable obligatoire avant l'acquisition.",
-                                        color = Color.White,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            } else if (opticsParams.isEisActive) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "Stabilisation EIS active (recadrage -8%)",
-                                    color = Color(0xFFFFB74D),
-                                    fontSize = 12.sp
+                                    text = "⚠️ Capteurs gyroscopiques absents ou inactifs sur ce smartphone.",
+                                    color = Color(0xFFFF5252),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            } else if (!hasCalibration) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "⚠️ Calibration requise",
+                                    color = Color(0xFFFF9800),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }
                     }
                 }
 
-                // Bottom Controls Section (2 Buttons: Video Acquisition & Calibration)
+                // Bottom Controls Section (3 Buttons: Calibration, Recalculer GRP, Video Acquisition)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(24.dp),
+                        .padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     val isRecordingState = uiState is RecordingUiState.Recording || uiState is RecordingUiState.Measuring
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // Calibration Button (Locked if !liveOrientation.isAvailable)
+                        // Button 1: Calibration
                         val isCalibEnabled = liveOrientation.isAvailable
                         Button(
                             onClick = { if (isCalibEnabled) showCalibrationScreen = true },
-                            enabled = isCalibEnabled,
+                            enabled = isCalibEnabled && !isRecordingState,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFF388E3C),
                                 disabledContainerColor = Color(0x66388E3C)
                             ),
                             shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(56.dp)
-                                .padding(end = 8.dp)
+                                .height(52.dp)
                         ) {
                             Icon(
                                 imageVector = if (isCalibEnabled) Icons.Default.Build else Icons.Default.Lock,
                                 contentDescription = "Calibration",
                                 tint = Color.White
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (isCalibEnabled) "CALIBRATION" else "VERROUILLÉ",
+                                text = if (isCalibEnabled) "CALIB." else "VERR.",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                                fontSize = 11.sp,
+                                maxLines = 1
                             )
                         }
 
-                        // Video Acquisition Button (Locked/Disabled if !hasCalibration)
+                        // Button 2: Recalculer GRP
+                        Button(
+                            onClick = {
+                                viewModel.loadSavedAcquisitions()
+                                showRecalculateSelectionDialog = true
+                            },
+                            enabled = !isRecordingState,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF0288D1),
+                                disabledContainerColor = Color(0x660288D1)
+                            ),
+                            shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(52.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Recalculer GRP",
+                                tint = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "RECALCULER GRP",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 10.5.sp,
+                                maxLines = 1
+                            )
+                        }
+
+                        // Button 3: Acquisition
                         Button(
                             onClick = {
                                 if (hasCalibration) {
@@ -534,22 +1008,23 @@ fun MainScreen(viewModel: MainViewModel) {
                                 disabledContainerColor = Color(0x661976D2)
                             ),
                             shape = RoundedCornerShape(20.dp),
+                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(56.dp)
-                                .padding(start = 8.dp)
+                                .height(52.dp)
                         ) {
                             Icon(
                                 imageVector = if (!hasCalibration) Icons.Default.Lock else Icons.Default.Videocam,
                                 contentDescription = if (isRecordingState) "STOP" else "Acquisition",
                                 tint = Color.White
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = if (isRecordingState) "STOP" else if (!hasCalibration) "VERROUILLÉ" else "ACQUISITION",
+                                text = if (isRecordingState) "STOP" else if (!hasCalibration) "VERR." else "ACQUISITION",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
+                                fontSize = 10.5.sp,
+                                maxLines = 1
                             )
                         }
                     }
@@ -562,12 +1037,11 @@ fun MainScreen(viewModel: MainViewModel) {
 @Composable
 fun StatusBanner(uiState: RecordingUiState) {
     val (statusText, badgeColor) = when (uiState) {
-        is RecordingUiState.Idle -> Pair("PRÊT", Color(0xFF4CAF50))
+        is RecordingUiState.Idle, is RecordingUiState.Finished -> Pair("PRÊT", Color(0xFF4CAF50))
         is RecordingUiState.Recording -> Pair("ENREGISTREMENT (${uiState.durationMs / 1000}s)...", Color.Red)
         is RecordingUiState.Measuring -> Pair("📸 MESURE T0+2s EFFECTUÉE (${uiState.durationMs / 1000}s)", Color(0xFFFF9800))
         is RecordingUiState.PendingWaterDistance -> Pair("SAISIE DISTANCE EAU...", Color(0xFF9C27B0))
         is RecordingUiState.Finalizing -> Pair(uiState.info, Color(0xFF2196F3))
-        is RecordingUiState.Finished -> Pair("RENOMMÉ : ${uiState.finalFileName}", Color(0xFF4CAF50))
         is RecordingUiState.Error -> Pair("ERREUR : ${uiState.message}", Color.Red)
     }
 

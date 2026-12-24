@@ -154,7 +154,7 @@ fun CalibrationScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (!liveOrientation.isAvailable) "⚠️ Capteurs gyroscopiques absents ou inactifs. Pitch: --, Roll: --" else "Niveau indicatif : Pitch ${liveOrientation.pitch.roundToInt()}°, Roll ${liveOrientation.roll.roundToInt()}°",
+                                text = if (!liveOrientation.isAvailable) "⚠️ Capteurs gyroscopiques absents ou inactifs. Tangage: --, Roulis: --" else "Niveau indicatif : Tangage ${liveOrientation.pitch.roundToInt()}°, Roulis ${liveOrientation.roll.roundToInt()}°",
                                 color = if (!liveOrientation.isAvailable) Color(0xFFFF5252) else if (isAligned) Color(0xFF4CAF50) else Color(0xFFFF9800),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
