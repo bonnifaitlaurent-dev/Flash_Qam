@@ -174,7 +174,7 @@ object GrpProjectionCalculator {
         d: Double
     ): Pair<Double?, Double?> {
         val cx = u * tanHalfFovH
-        val cy = -v * tanHalfFovV
+        val cy = v * tanHalfFovV
         val cz = -1.0
 
         val cosRoll = cos(rollRad)

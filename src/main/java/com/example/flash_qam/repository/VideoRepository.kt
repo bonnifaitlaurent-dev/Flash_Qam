@@ -170,54 +170,165 @@ class VideoRepository(private val context: Context) {
     fun listMetadataFiles(): List<com.example.flash_qam.model.AcquisitionMetadata> {
         val result = mutableListOf<com.example.flash_qam.model.AcquisitionMetadata>()
         val seenFileNames = mutableSetOf<String>()
+        val seenBaseNames = mutableSetOf<String>()
 
-        // 1. Direct File System check
-        try {
-            val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Flash_Qam")
-            if (dir.exists() && dir.isDirectory) {
-                dir.listFiles { _, name -> name.endsWith("-MD.txt") }?.forEach { file ->
-                    val content = file.readText(Charsets.UTF_8)
-                    val metadata = com.example.flash_qam.optics.MetadataParser.parse(content, file.name)
-                    if (metadata != null) {
-                        result.add(metadata)
-                        seenFileNames.add(file.name)
-                    }
-                }
+        fun processMetadataContent(content: String, mdFileName: String) {
+            if (content.isBlank()) return
+            val metadata = com.example.flash_qam.optics.MetadataParser.parse(content, mdFileName)
+            if (metadata != null && !seenFileNames.contains(metadata.mdFileName)) {
+                result.add(metadata)
+                seenFileNames.add(metadata.mdFileName)
+                seenBaseNames.add(metadata.baseName)
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error listing metadata files via File system: ${e.message}", e)
         }
 
-        // 2. MediaStore check for API 29+ or supplementary search
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME)
-                val selection = "${MediaStore.MediaColumns.DISPLAY_NAME} LIKE ?"
-                val selectionArgs = arrayOf("%-MD.txt")
+        fun processAcquisitionAnchor(cleanName: String, grpName: String? = null, videoName: String? = null) {
+            val mdFileName = "${cleanName}-MD.txt"
+            val grpFileName = grpName ?: "${cleanName}-GRP.dat"
+            val videoFileName = videoName ?: "${cleanName}-VID.mp4"
 
-                context.contentResolver.query(collection, projection, selection, selectionArgs, null)?.use { cursor ->
-                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
-                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-                    while (cursor.moveToNext()) {
-                        val displayName = cursor.getString(nameCol) ?: continue
-                        if (!seenFileNames.contains(displayName)) {
-                            val id = cursor.getLong(idCol)
-                            val uri = android.content.ContentUris.withAppendedId(collection, id)
-                            context.contentResolver.openInputStream(uri)?.use { isStream ->
-                                val content = isStream.bufferedReader(Charsets.UTF_8).readText()
-                                val metadata = com.example.flash_qam.optics.MetadataParser.parse(content, displayName)
-                                if (metadata != null) {
-                                    result.add(metadata)
-                                    seenFileNames.add(displayName)
-                                }
-                            }
+            if (!seenFileNames.contains(mdFileName) && !seenBaseNames.contains(cleanName)) {
+                val versionRegex = Regex("(.*?)(_v\\d+)?$")
+                val match = versionRegex.matchEntire(cleanName)
+                val baseName = match?.groupValues?.get(1) ?: cleanName
+                val versionSuffix = match?.groupValues?.get(2) ?: ""
+
+                val fallbackMetadata = com.example.flash_qam.model.AcquisitionMetadata(
+                    baseName = baseName,
+                    versionSuffix = versionSuffix,
+                    mdFileName = mdFileName,
+                    timestampStr = cleanName,
+                    videoFileName = videoFileName,
+                    grpFileName = grpFileName,
+                    pitchDeg = null,
+                    rollDeg = null,
+                    fovHDegrees = null,
+                    fovVDegrees = null,
+                    waterDistanceMeters = 1.5f,
+                    waterHeightMeters = -999.0f,
+                    comment = "Acquisition détectée"
+                )
+                result.add(fallbackMetadata)
+                seenFileNames.add(mdFileName)
+                seenBaseNames.add(cleanName)
+            }
+        }
+
+        // 1. Direct File System check across all possible directories
+        val possibleDirs = listOf(
+            File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Flash_Qam"),
+            File(Environment.getExternalStorageDirectory(), "Download/Flash_Qam"),
+            File("/storage/emulated/0/Download/Flash_Qam")
+        )
+
+        for (dir in possibleDirs) {
+            try {
+                if (dir.exists() && dir.isDirectory) {
+                    val files = dir.listFiles()
+                    files?.filter { it.name.endsWith("-MD.txt") }?.forEach { file ->
+                        try {
+                            val content = file.readText(Charsets.UTF_8)
+                            processMetadataContent(content, file.name)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Erreur lecture metadata ${file.name}: ${e.message}")
+                        }
+                    }
+                    files?.filter { it.name.endsWith("-GRP.dat") }?.forEach { file ->
+                        processAcquisitionAnchor(file.name.substringBefore("-GRP"), grpName = file.name)
+                    }
+                    files?.filter { it.name.endsWith("-VID.mp4") || it.name.endsWith(".mp4") }?.forEach { file ->
+                        if (file.name.contains("-VID")) {
+                            processAcquisitionAnchor(file.name.substringBefore("-VID"), videoName = file.name)
                         }
                     }
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "Error listing metadata files via MediaStore: ${e.message}", e)
+                Log.e(TAG, "Erreur accès dossier direct ${dir.absolutePath}: ${e.message}", e)
             }
+        }
+
+        // 2. MediaStore Video Anchor (PISTE 2) - 100% accessible via READ_MEDIA_VIDEO / CAMERA permissions
+        try {
+            val videoCollections = mutableListOf<Uri>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                videoCollections.add(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY))
+            }
+            videoCollections.add(MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+
+            for (collectionUri in videoCollections.distinct()) {
+                try {
+                    val projection = arrayOf(
+                        MediaStore.MediaColumns._ID,
+                        MediaStore.MediaColumns.DISPLAY_NAME
+                    )
+                    context.contentResolver.query(collectionUri, projection, null, null, null)?.use { cursor ->
+                        val nameCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+                        if (nameCol != -1) {
+                            while (cursor.moveToNext()) {
+                                val displayName = cursor.getString(nameCol) ?: continue
+                                if (displayName.contains("-VID.mp4")) {
+                                    val cleanName = displayName.substringBefore("-VID")
+                                    processAcquisitionAnchor(cleanName, videoName = displayName)
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Erreur MediaStore Video query $collectionUri: ${e.message}")
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Erreur globale MediaStore Video: ${e.message}")
+        }
+
+        // 3. MediaStore Downloads WITHOUT SQL WILDCARDS (PISTE 1) - Filter in Kotlin
+        try {
+            val downloadsCollections = mutableListOf<Uri>()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                downloadsCollections.add(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY))
+                downloadsCollections.add(MediaStore.Downloads.EXTERNAL_CONTENT_URI)
+            }
+
+            for (collectionUri in downloadsCollections.distinct()) {
+                try {
+                    val projection = arrayOf(
+                        MediaStore.MediaColumns._ID,
+                        MediaStore.MediaColumns.DISPLAY_NAME
+                    )
+                    context.contentResolver.query(collectionUri, projection, null, null, null)?.use { cursor ->
+                        val idCol = cursor.getColumnIndex(MediaStore.MediaColumns._ID)
+                        val nameCol = cursor.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME)
+
+                        if (idCol != -1 && nameCol != -1) {
+                            while (cursor.moveToNext()) {
+                                val displayName = cursor.getString(nameCol) ?: continue
+                                val id = cursor.getLong(idCol)
+
+                                if (displayName.endsWith("-MD.txt")) {
+                                    if (!seenFileNames.contains(displayName)) {
+                                        val fileUri = android.content.ContentUris.withAppendedId(collectionUri, id)
+                                        try {
+                                            context.contentResolver.openInputStream(fileUri)?.use { isStream ->
+                                                val content = isStream.bufferedReader(Charsets.UTF_8).readText()
+                                                processMetadataContent(content, displayName)
+                                            }
+                                        } catch (e: Exception) {
+                                            Log.e(TAG, "Erreur flux MediaStore $displayName: ${e.message}")
+                                        }
+                                    }
+                                } else if (displayName.endsWith("-GRP.dat")) {
+                                    val cleanName = displayName.substringBefore("-GRP")
+                                    processAcquisitionAnchor(cleanName, grpName = displayName)
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Erreur MediaStore Downloads query $collectionUri: ${e.message}")
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Erreur globale MediaStore Downloads: ${e.message}")
         }
 
         return result.sortedByDescending { it.mdFileName }

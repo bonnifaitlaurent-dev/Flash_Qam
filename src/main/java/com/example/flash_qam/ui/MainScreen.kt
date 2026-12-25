@@ -236,7 +236,7 @@ fun MainScreen(viewModel: MainViewModel) {
                 |5. Validez : les angles d'ouverture FOV_H et FOV_V sont calculés et mémorisés.
             """.trimMargin()
             3 -> """
-                |1. De préférence, placez le smartphone sur un trépied avec tête orientable. Inclinez le smartphone vers la zone d’intérêt avec un angle de tangage le plus grand possible (cela réduit l’incertitude de l’orthorectification). Essayez d’avoir un angle de Roulis proche de zéro.
+                |1. De préférence, placez le smartphone sur un trépied avec tête orientable. Inclinez le smartphone vers la zone d’intérêt avec un angle de tangage le plus grand possible (cela réduit l’incertitude de l’orthorectification). Essayez d’avoir un angle de Roulis proche de zéro. Depuis un pont, viser de préférence dans l'axe de l'écoulement, vers l'écoulement le plus "propre" entre l'amont et l'aval. Depuis la berge, visez de préférence perpendiculairement au sens d'écoulement.
                 |2. Appuyez sur ACQUISITION pour démarrer l'enregistrement vidéo.
                 |3. À T0 + 2 secondes, l'application enregistre automatiquement les angles d’inclinaison.
                 |4. Appuyez sur STOP pour arrêter la vidéo.
@@ -244,8 +244,8 @@ fun MainScreen(viewModel: MainViewModel) {
             """.trimMargin()
             else -> """
                 |1. Importer la vidéo : Chargez le fichier vidéo YYYYMMDD_HHMMSS-VID.mp4.
-                |2. Mode d’orthorectification : Dans le menu Orthorectification / Mode d’orthorectification, choisir “complète”.
-                |3. Importer les GRP (points de contrôle) : dans le menu Orthorectification / Points de référence / Importer, choisir le fichier YYYYMMDD_HHMMSS-GRP.dat. Les 4 points de l’images géolocalisés sur le plan d'eau sont automatiquement reconnus sans saisie manuelle. Si besoin, vous pouvez modifier dans Fudaa-LSPIV la coordonnée Z des GRP (hauteur du plan d’eau dans le repère altimétrique du profil en travers).
+                |2. Importer les GRP (points de contrôle) : dans le menu Orthorectification / Points de référence / Importer, choisir le fichier YYYYMMDD_HHMMSS-GRP.dat. Les 4 points de l’images géolocalisés sur le plan d'eau sont automatiquement reconnus sans saisie manuelle. Si besoin, vous pouvez modifier dans Fudaa-LSPIV la coordonnée Z des GRP (hauteur du plan d’eau dans le repère altimétrique du profil en travers).
+                |3. Procédez à l'orthorectification.
                 |4. Analyse LSPIV : Lancez le calcul des champs de vitesse et d'estimation de débit.
             """.trimMargin()
         }
