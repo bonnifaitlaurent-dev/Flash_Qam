@@ -131,6 +131,16 @@ class CameraController(
         }
     }
 
+    fun unbindCamera() {
+        try {
+            cameraProvider?.unbindAll()
+            camera = null
+            videoCapture = null
+        } catch (e: Exception) {
+            Log.e(TAG, "Erreur unbindCamera CameraX", e)
+        }
+    }
+
     private fun discoverLenses(provider: ProcessCameraProvider) {
         val labels = mutableListOf<String>()
         labels.add("Principal")

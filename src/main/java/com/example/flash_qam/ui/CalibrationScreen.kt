@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
@@ -169,29 +170,81 @@ fun CalibrationScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .align(Alignment.BottomCenter)
-                    .padding(24.dp),
+                    .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 val isRecording = uiState is RecordingUiState.Recording || uiState is RecordingUiState.Measuring
-                Button(
-                    onClick = {
-                        if (!isRecording) {
-                            viewModel.startCalibrationRecording()
-                        }
-                    },
-                    enabled = !isRecording,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isRecording) Color.Red else Color(0xFF4CAF50)
-                    ),
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.height(56.dp)
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (isRecording) "ENREGISTREMENT EN COURS (1.5s)..." else "LANCER LA CALIBRATION (1.5s)",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
+                    // Button 1: ACCUEIL
+                    Button(
+                        onClick = {
+                            viewModel.cleanUpCalibrationTempData(currentCalibUri, extractedBitmap)
+                            extractedBitmap = null
+                            currentCalibUri = null
+                            onCancel()
+                        },
+                        enabled = !isRecording,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF616161),
+                            disabledContainerColor = Color(0x66616161)
+                        ),
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Accueil",
+                            tint = Color.White
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "ACCUEIL",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            maxLines = 1
+                        )
+                    }
+
+                    // Button 2: CALIBRATION
+                    Button(
+                        onClick = {
+                            if (!isRecording) {
+                                viewModel.startCalibrationRecording()
+                            }
+                        },
+                        enabled = !isRecording,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isRecording) Color.Red else Color(0xFF4CAF50)
+                        ),
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Build,
+                            contentDescription = "Calibration",
+                            tint = Color.White
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isRecording) "ENREG. (1.5s)..." else "CALIBRATION (1.5s)",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
 

@@ -2,6 +2,12 @@ package com.example.flash_qam.model
 
 import android.net.Uri
 
+enum class AppScreen {
+    HOME,
+    ACQUISITION,
+    CALIBRATION
+}
+
 data class OrientationData(
     val pitch: Double, // degrees (-90 to +90)
     val roll: Double,  // degrees (-180 to +180)

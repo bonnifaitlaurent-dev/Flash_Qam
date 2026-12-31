@@ -12,15 +12,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.ArrayDeque
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.sqrt
 
 class OrientationSensorManager(context: Context) : SensorEventListener {
 
     private val sensorManager: SensorManager =
         context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
-    private val rotationVectorSensor: Sensor? =
-        sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
-            ?: sensorManager.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR)
+    private val gravitySensor: Sensor? =
+        sensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY)
+            ?: sensorManager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
 
     private val _currentOrientation = MutableStateFlow(OrientationData(0.0, 0.0, isAvailable = false))
     val currentOrientation: StateFlow<OrientationData> = _currentOrientation.asStateFlow()
@@ -33,16 +35,12 @@ class OrientationSensorManager(context: Context) : SensorEventListener {
         val roll: Double
     )
 
-    private val rotationMatrix = FloatArray(9)
-    private val remappedMatrix = FloatArray(9)
-    private val orientationValues = FloatArray(3)
-
     private val historyBuffer = ArrayDeque<TimestampedOrientation>()
     private val bufferWindowMs = 5000L
 
     fun startListening() {
-        if (rotationVectorSensor != null) {
-            sensorManager.registerListener(this, rotationVectorSensor, SensorManager.SENSOR_DELAY_GAME)
+        if (gravitySensor != null) {
+            sensorManager.registerListener(this, gravitySensor, SensorManager.SENSOR_DELAY_GAME)
         } else {
             _currentOrientation.value = OrientationData(0.0, 0.0, isAvailable = false)
         }
@@ -53,50 +51,21 @@ class OrientationSensorManager(context: Context) : SensorEventListener {
     }
 
     override fun onSensorChanged(event: SensorEvent?) {
-        if (event == null || event.sensor.type != rotationVectorSensor?.type) return
+        if (event == null || event.sensor.type != gravitySensor?.type) return
 
-        SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+        val gx = event.values[0].toDouble()
+        val gy = event.values[1].toDouble()
+        val gz = event.values[2].toDouble()
 
-        when (displayRotation) {
-            Surface.ROTATION_90 -> {
-                SensorManager.remapCoordinateSystem(
-                    rotationMatrix,
-                    SensorManager.AXIS_Y,
-                    SensorManager.AXIS_MINUS_X,
-                    remappedMatrix
-                )
-            }
-            Surface.ROTATION_270 -> {
-                SensorManager.remapCoordinateSystem(
-                    rotationMatrix,
-                    SensorManager.AXIS_MINUS_Y,
-                    SensorManager.AXIS_X,
-                    remappedMatrix
-                )
-            }
-            Surface.ROTATION_180 -> {
-                SensorManager.remapCoordinateSystem(
-                    rotationMatrix,
-                    SensorManager.AXIS_MINUS_X,
-                    SensorManager.AXIS_MINUS_Y,
-                    remappedMatrix
-                )
-            }
-            else -> {
-                SensorManager.remapCoordinateSystem(
-                    rotationMatrix,
-                    SensorManager.AXIS_X,
-                    SensorManager.AXIS_Y,
-                    remappedMatrix
-                )
-            }
-        }
+        val denominator = sqrt(gx * gx + gy * gy).coerceAtLeast(0.0001)
 
-        SensorManager.getOrientation(remappedMatrix, orientationValues)
+        // Tangage (Pitch) : 0° vertical face à un mur en paysage, 90° posé à plat sur une table (visant le sol)
+        val pitchDeg = Math.toDegrees(atan2(abs(gz), denominator))
 
-        val rawPitchDeg = abs(Math.toDegrees(orientationValues[1].toDouble()))
-        val pitchDeg = abs(90.0 - rawPitchDeg)
-        val rollDeg = Math.toDegrees(orientationValues[2].toDouble())
+        // Roulis (Roll) : 0° lorsque le smartphone en paysage est horizontal, amorti près de 90° à plat
+        val rawRoll = Math.toDegrees(atan2(gy, abs(gx).coerceAtLeast(0.0001)))
+        val pitchRad = Math.toRadians(pitchDeg)
+        val rollDeg = rawRoll * kotlin.math.cos(pitchRad)
 
         val isDegenerate = abs(pitchDeg) > 85.0
 

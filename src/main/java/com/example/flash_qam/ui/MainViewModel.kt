@@ -57,6 +57,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _savedAcquisitions = MutableStateFlow<List<AcquisitionMetadata>>(emptyList())
     val savedAcquisitions: StateFlow<List<AcquisitionMetadata>> = _savedAcquisitions.asStateFlow()
 
+    private val _currentScreen = MutableStateFlow<com.example.flash_qam.model.AppScreen>(com.example.flash_qam.model.AppScreen.HOME)
+    val currentScreen: StateFlow<com.example.flash_qam.model.AppScreen> = _currentScreen.asStateFlow()
+
     private var recordStartTimestampMs: Long = 0L
     private var capturedOrientationAtTwoSec: OrientationData? = null
     private var capturedFovResultAtTwoSec: FovResult? = null
@@ -71,6 +74,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             cameraController.opticsParams.collect { params ->
                 updateFovResult(params)
             }
+        }
+    }
+
+    fun navigateTo(screen: com.example.flash_qam.model.AppScreen) {
+        _currentScreen.value = screen
+        if (screen == com.example.flash_qam.model.AppScreen.HOME) {
+            cameraController.unbindCamera()
         }
     }
 
